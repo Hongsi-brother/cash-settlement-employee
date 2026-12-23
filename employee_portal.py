@@ -1,4 +1,5 @@
 """Employee-facing daily settlement history."""
+from collections import deque
 from datetime import date, timedelta
 from html import escape
 import hmac
@@ -133,6 +134,44 @@ def employee_history(inputs, em, start, end):
     return previous.get('누적 잔액', 0), current.get('누적 잔액', 0), details
 
 
+def unpaid_dates(details, balance):
+    """Allocate payments to the oldest outstanding amounts in the visible period."""
+    outstanding = deque()
+    credit = 0
+    running = 0
+
+    def apply(amount, day=None):
+        nonlocal credit, running
+        running += amount
+        if amount > 0:
+            used = min(credit, amount)
+            credit -= used
+            if amount > used:
+                outstanding.append((day, amount - used))
+        elif amount < 0:
+            payment = -amount
+            while payment and outstanding:
+                due_day, due = outstanding.popleft()
+                if payment < due:
+                    outstanding.appendleft((due_day, due - payment))
+                    payment = 0
+                else:
+                    payment -= due
+            credit += payment
+
+    for row in details:
+        day = date.fromisoformat(row['날짜'][:10])
+        # A starting balance or a month-boundary adjustment has no visible transaction date.
+        apply(row['이전 잔액'] - running)
+        apply(row['합계'], day)
+        apply(-row.get('입금금액', 0), day)
+
+    if running != balance:
+        return []
+    return list(dict.fromkeys(day for day, _ in outstanding if day is not None))
+
+
+
 def render_employee_view(notion, branch, token, today, *, require_password=False, link_only=False):
     if not TOKEN_FORMAT.fullmatch(token):
         st.error('사용할 수 없는 링크입니다.')
@@ -213,6 +252,8 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
         balance_style = 'unpaid' if balance > 0 else 'settled'
         default_start = closed + timedelta(days=1) if closed else first
         closed_label = closed.strftime('%y.%m.%d') if closed else '마감 기록 없음'
+        details = employee_history(inputs, em, default_start, today)[2] if default_start <= today else []
+        pending_dates = unpaid_dates(details, balance) if balance > 0 else []
         with st.container(key='employee-portal'):
             st.html(f'<style>{EMPLOYEE_VIEW_CSS}</style>')
             st.title(f'{name}님 정산 조회')
@@ -220,10 +261,12 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
                 st.html(f'<p class="employee-closing-date">최근 정산 마감일 '
                         f'<strong>{closed_label}</strong></p>')
                 st.metric(label, f'{abs(balance):,}원')
+                if pending_dates:
+                    days = ', '.join(day.strftime('%m/%d') for day in pending_dates)
+                    st.caption(f'({days} 미입금)')
             if default_start > today:
                 st.info('최근 마감 이후 조회할 내역이 없습니다.')
                 return
-            _, _, details = employee_history(inputs, em, default_start, today)
             if not details:
                 st.info('조회할 정산 내역이 없습니다.')
                 return
