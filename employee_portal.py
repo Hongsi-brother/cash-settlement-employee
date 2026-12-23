@@ -8,7 +8,6 @@ import streamlit as st
 
 from employee_link_admin import LINK_FIELD, employee_page
 from employee_passwords import PASSWORD_FIELD, authenticate_password
-from excel_export import SUMMARY_COLUMNS
 from ledger_inputs import load_ledger_inputs
 from monthly_settlement import adjusted_openings
 from notion_api import NotionError
@@ -30,23 +29,38 @@ EMPLOYEE_TABLE_CSS = '''
 .employee-history table tbody tr:nth-child(even) td:first-child {background:#e4efe7;}
 .employee-history table :is(th,td):last-child {border-right:0;}
 .employee-history table tbody tr:last-child td {border-bottom:0;}
+.employee-history table .total-divider {border-right:3px solid #97b2a3;}
+.employee-history table .status-cell {text-align:center;}
+.employee-history .status {display:inline-block;padding:3px 8px;border-radius:6px;
+    font-size:13px;font-weight:600;line-height:20px;}
+.employee-history .complete {background:#d9eee1;color:#14633e;}
+.employee-history .unpaid {background:#fff0dc;color:#914200;}
+.employee-history .overpaid {background:#e4efff;color:#245ca4;}
 '''
 
 TOKEN_FORMAT = re.compile(r'[A-Za-z0-9_-]{43}')
 
 
 def render_details_table(rows):
-    columns = ['날짜', *[label for label in SUMMARY_COLUMNS if label not in ('성명', 'EM번호')]]
-    header = ''.join(f'<th scope="col">{label}</th>' for label in columns)
+    columns = ('날짜', '선불', '착불', '공제건수', '공제금액', '합계', '입금금액',
+               '누적 잔액', '미입금금액', '정산 상태')
+    classes = {'합계': 'total-divider', '정산 상태': 'status-cell'}
+    header = ''.join(f'<th scope="col" class="{classes.get(label, "")}">{label}</th>' for label in columns)
     body = []
     for row in reversed(rows):
-        values = {**row, '날짜': row['날짜'][:10], '미입금금액': max(row['누적 잔액'], 0),
-                  '초과입금금액': max(-row['누적 잔액'], 0)}
+        balance = row['누적 잔액']
+        status, status_class = ('미입금', 'unpaid') if balance > 0 else (
+            ('초과입금', 'overpaid') if balance < 0 else ('정산 일치', 'complete')
+        )
+        values = {**row, '날짜': row['날짜'][:10], '미입금금액': balance}
         cells = []
         for key in columns:
-            value = values.get(key, '—' if key in ('전월 이월', '시작 잔액') else 0)
-            cell = f'{value:,}' if isinstance(value, (int, float)) else escape(str(value))
-            cells.append(f'<td>{cell}</td>')
+            if key == '정산 상태':
+                cell = f'<span class="status {status_class}">{status}</span>'
+            else:
+                value = values.get(key, 0)
+                cell = f'{value:,}' if isinstance(value, (int, float)) else escape(str(value))
+            cells.append(f'<td class="{classes.get(key, "")}">{cell}</td>')
         body.append('<tr>' + ''.join(cells) + '</tr>')
     st.markdown(
         f'<style>{EMPLOYEE_TABLE_CSS}</style>\n'
@@ -87,7 +101,6 @@ def employee_history(inputs, em, start, end):
 
 
 def render_employee_view(notion, branch, token, today, *, require_password=False, link_only=False):
-    st.title('내 정산 조회')
     if not TOKEN_FORMAT.fullmatch(token):
         st.error('사용할 수 없는 링크입니다.')
         return
@@ -148,6 +161,7 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
                 st.rerun(scope='app')
 
         check_link()
+        st.title(f'{name}님 정산 조회')
         notion.settlement, schema = notion.resolve(notion.settlement)
         notion._monthly_relation = schema.get('월별정산', {}).get('relation', {})
         inputs = load_ledger_inputs(notion, today.year, today.month)
