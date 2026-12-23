@@ -70,10 +70,10 @@ TOKEN_FORMAT = re.compile(r'[A-Za-z0-9_-]{43}')
 
 
 def render_details_table(rows):
-    columns = ('날짜', '선불', '착불', '공제건수', '공제금액', '합계', '입금금액',
-               '누적 잔액', '미입금금액', '정산 상태')
+    columns = ('날짜', '선불', '착불', '공제금액', '합계', '입금금액', '누적 잔액', '정산 상태')
+    labels = {'누적 잔액': '잔액', '정산 상태': '상태'}
     classes = {'합계': 'total-divider', '정산 상태': 'status-cell'}
-    header = ''.join(f'<th scope="col" class="{classes.get(label, "")}">{label}</th>' for label in columns)
+    header = ''.join(f'<th scope="col" class="{classes.get(label, "")}">{labels.get(label, label)}</th>' for label in columns)
     body = []
     for row in reversed(rows):
         balance = row['누적 잔액']
@@ -83,7 +83,6 @@ def render_details_table(rows):
         day = escape(row['날짜'][:10])
         short_day = day[2:].replace('-', '.')
         date_cell = f'<time datetime="{day}" aria-label="{day}">{short_day}</time>'
-        values = {**row, '미입금금액': balance}
         badge = f'<span class="status {status_class}">{status}</span>'
         cells = []
         for key in columns:
@@ -92,7 +91,7 @@ def render_details_table(rows):
             elif key == '정산 상태':
                 cell = badge
             else:
-                value = values.get(key, 0)
+                value = row.get(key, 0)
                 cell = f'{value:,}' if isinstance(value, (int, float)) else escape(str(value))
             cells.append(f'<td class="{classes.get(key, "")}">{cell}</td>')
         body.append('<tr>' + ''.join(cells) + '</tr>')
