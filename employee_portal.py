@@ -14,14 +14,17 @@ from notion_api import NotionError
 from settlement import employee_ledger
 
 EMPLOYEE_VIEW_CSS = '''
-.st-key-employee-portal [data-testid="stMetric"] {
+.st-key-employee-portal :is(.st-key-employee-balance-settled,.st-key-employee-balance-unpaid) {
     padding:.8rem 1rem; border:1px solid #cfdfd5; border-radius:12px; background:#f1f7f3;
 }
 .st-key-employee-portal [data-testid="stMetricValue"] {color:#14633e; font-weight:700;}
-.st-key-employee-balance-unpaid [data-testid="stMetric"] {
+.st-key-employee-portal .st-key-employee-balance-unpaid {
     background:#fff0dc; border-color:#eed5b6;
 }
 .st-key-employee-balance-unpaid [data-testid="stMetricValue"] {color:#914200;}
+.employee-balance-dates {display:grid; grid-template-columns:max-content 1fr;
+    gap:.2rem .8rem; margin:0; font-size:.875rem; color:#354b40;}
+.employee-balance-dates dd {margin:0; font-weight:650; font-variant-numeric:tabular-nums;}
 .st-key-employee-portal [data-testid="stForm"] {max-width:22rem; padding:.6rem; border-color:#d7e3db;}
 .st-key-employee-portal [data-testid="stBaseButton-primaryFormSubmit"] {
     background:#185c40; border-color:#185c40; min-height:44px; color:#fff;
@@ -52,7 +55,7 @@ EMPLOYEE_VIEW_CSS = '''
 EMPLOYEE_TABLE_CSS = '''
 /* Spreadsheet-style cells for the read-only employee history. */
 .employee-history {overflow-x:auto; border:1px solid #cbd8d0; border-radius:4px;}
-.employee-history table {width:100%; border-collapse:separate; border-spacing:0; white-space:nowrap;}
+.employee-history table {width:100%; margin:0; border-collapse:separate; border-spacing:0; white-space:nowrap;}
 .employee-history table :is(th,td) {font-size:1rem; padding:.6rem .75rem; text-align:right;
     border:0; border-right:1px solid #cbd8d0; border-bottom:1px solid #cbd8d0;
     font-variant-numeric:tabular-nums;}
@@ -73,7 +76,8 @@ EMPLOYEE_TABLE_CSS = '''
 .employee-settlements .unpaid {background:#fff0dc;color:#914200;}
 .employee-settlements .overpaid {background:#e4efff;color:#245ca4;}
 @media (max-width:760px) {
-    .employee-history {scrollbar-width:none;}
+    .employee-history {scrollbar-width:none; border-bottom:0; overflow-y:hidden;}
+    .employee-history table tbody tr:last-child td {border-bottom:1px solid #cbd8d0;}
     .employee-history::-webkit-scrollbar {display:none;}
     .employee-history table :is(th,td) {padding:.55rem .45rem; font-size:.9rem;}
     .employee-history table :is(th,td):first-child {padding-inline:.4rem;}
@@ -226,12 +230,19 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
         balance = account.get('누적 잔액', 0)
         label = '미정산 금액' if balance >= 0 else '초과입금금액'
         balance_style = 'unpaid' if balance > 0 else 'settled'
+        default_start = closed + timedelta(days=1) if closed else first
+        closed_label = closed.strftime('%y.%m.%d') if closed else '마감 기록 없음'
         with st.container(key='employee-portal'):
             st.html(f'<style>{EMPLOYEE_VIEW_CSS}</style>')
             st.title(f'{name}님 정산 조회')
             with st.container(key=f'employee-balance-{balance_style}'):
                 st.metric(label, f'{abs(balance):,}원')
-            default_start = closed + timedelta(days=1) if closed else first
+                st.html(
+                    '<dl class="employee-balance-dates">'
+                    f'<dt>최근 정산 마감일</dt><dd>{closed_label}</dd>'
+                    f'<dt>기본 조회 시작일</dt><dd>{default_start:%y.%m.%d}</dd>'
+                    '</dl>'
+                )
             applied_key = 'employee_applied_dates'
             applied = st.session_state.get(applied_key)
             start, end = applied[1] if applied and applied[0] == identity else (default_start, today)
