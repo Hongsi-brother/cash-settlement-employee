@@ -15,16 +15,15 @@ from settlement import employee_ledger
 
 EMPLOYEE_VIEW_CSS = '''
 .st-key-employee-portal :is(.st-key-employee-balance-settled,.st-key-employee-balance-unpaid) {
-    padding:.8rem 1rem; border:1px solid #cfdfd5; border-radius:12px; background:#f1f7f3;
+    padding:.8rem 1rem; gap:.4rem; border:1px solid #cfdfd5; border-radius:12px; background:#f1f7f3;
 }
 .st-key-employee-portal [data-testid="stMetricValue"] {color:#14633e; font-weight:700;}
 .st-key-employee-portal .st-key-employee-balance-unpaid {
     background:#fff0dc; border-color:#eed5b6;
 }
 .st-key-employee-balance-unpaid [data-testid="stMetricValue"] {color:#914200;}
-.employee-balance-dates {display:grid; grid-template-columns:max-content 1fr;
-    gap:.2rem .8rem; margin:0; font-size:.875rem; color:#354b40;}
-.employee-balance-dates dd {margin:0; font-weight:650; font-variant-numeric:tabular-nums;}
+.employee-closing-date {margin:0; font-size:.875rem; color:#354b40;}
+.employee-closing-date strong {margin-inline-start:.4rem; font-variant-numeric:tabular-nums;}
 .st-key-employee-portal [data-testid="stForm"] {max-width:22rem; padding:.6rem; border-color:#d7e3db;}
 .st-key-employee-portal [data-testid="stBaseButton-primaryFormSubmit"] {
     background:#185c40; border-color:#185c40; min-height:44px; color:#fff;
@@ -236,13 +235,9 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
             st.html(f'<style>{EMPLOYEE_VIEW_CSS}</style>')
             st.title(f'{name}님 정산 조회')
             with st.container(key=f'employee-balance-{balance_style}'):
+                st.html(f'<p class="employee-closing-date">최근 정산 마감일 '
+                        f'<strong>{closed_label}</strong></p>')
                 st.metric(label, f'{abs(balance):,}원')
-                st.html(
-                    '<dl class="employee-balance-dates">'
-                    f'<dt>최근 정산 마감일</dt><dd>{closed_label}</dd>'
-                    f'<dt>기본 조회 시작일</dt><dd>{default_start:%y.%m.%d}</dd>'
-                    '</dl>'
-                )
             applied_key = 'employee_applied_dates'
             applied = st.session_state.get(applied_key)
             start, end = applied[1] if applied and applied[0] == identity else (default_start, today)
