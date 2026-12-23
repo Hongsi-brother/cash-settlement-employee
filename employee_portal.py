@@ -1,5 +1,4 @@
 """Employee-facing daily settlement history."""
-from collections import deque
 from datetime import date, timedelta
 from html import escape
 import hmac
@@ -134,42 +133,15 @@ def employee_history(inputs, em, start, end):
     return previous.get('누적 잔액', 0), current.get('누적 잔액', 0), details
 
 
-def unpaid_dates(details, balance):
-    """Allocate payments to the oldest outstanding amounts in the visible period."""
-    outstanding = deque()
-    credit = 0
-    running = 0
-
-    def apply(amount, day=None):
-        nonlocal credit, running
-        running += amount
-        if amount > 0:
-            used = min(credit, amount)
-            credit -= used
-            if amount > used:
-                outstanding.append((day, amount - used))
-        elif amount < 0:
-            payment = -amount
-            while payment and outstanding:
-                due_day, due = outstanding.popleft()
-                if payment < due:
-                    outstanding.appendleft((due_day, due - payment))
-                    payment = 0
-                else:
-                    payment -= due
-            credit += payment
-
+def unpaid_dates(details):
+    """List daily shortfalls since the running unpaid balance last cleared."""
+    days = {}
     for row in details:
-        day = date.fromisoformat(row['날짜'][:10])
-        # A starting balance or a month-boundary adjustment has no visible transaction date.
-        apply(row['이전 잔액'] - running)
-        apply(row['합계'], day)
-        apply(-row.get('입금금액', 0), day)
-
-    if running != balance:
-        return []
-    return list(dict.fromkeys(day for day, _ in outstanding if day is not None))
-
+        if row['이전 잔액'] <= 0 or row['누적 잔액'] <= 0:
+            days.clear()
+        if row['누적 잔액'] > 0 and row['당일 차액'] > 0:
+            days[date.fromisoformat(row['날짜'][:10])] = None
+    return list(days)
 
 
 def render_employee_view(notion, branch, token, today, *, require_password=False, link_only=False):
@@ -253,7 +225,7 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
         default_start = closed + timedelta(days=1) if closed else first
         closed_label = closed.strftime('%y.%m.%d') if closed else '마감 기록 없음'
         details = employee_history(inputs, em, default_start, today)[2] if default_start <= today else []
-        pending_dates = unpaid_dates(details, balance) if balance > 0 else []
+        pending_dates = unpaid_dates(details) if balance > 0 else []
         with st.container(key='employee-portal'):
             st.html(f'<style>{EMPLOYEE_VIEW_CSS}</style>')
             st.title(f'{name}님 정산 조회')
