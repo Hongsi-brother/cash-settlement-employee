@@ -1,0 +1,193 @@
+"""Employee-facing daily settlement history."""
+from datetime import date, timedelta
+from html import escape
+import hmac
+import re
+
+import streamlit as st
+
+from employee_link_admin import LINK_FIELD, employee_page
+from employee_passwords import PASSWORD_FIELD, authenticate_password
+from excel_export import SUMMARY_COLUMNS
+from ledger_inputs import load_ledger_inputs
+from monthly_settlement import adjusted_openings
+from notion_api import NotionError
+from settlement import employee_ledger
+
+EMPLOYEE_TABLE_CSS = '''
+/* Spreadsheet-style cells for the read-only employee history. */
+.employee-history {overflow-x:auto; border:1px solid #cbd8d0; border-radius:4px;}
+.employee-history table {width:100%; border-collapse:separate; border-spacing:0; white-space:nowrap;}
+.employee-history table :is(th,td) {font-size:1rem; padding:.6rem .75rem; text-align:right;
+    border:0; border-right:1px solid #cbd8d0; border-bottom:1px solid #cbd8d0;
+    font-variant-numeric:tabular-nums;}
+.employee-history table th {background:#dcebe1; color:#183e2d; font-weight:700; text-align:center;}
+.employee-history table td {background:#fff;}
+.employee-history table tbody tr:nth-child(even) td {background:#f4f8f5;}
+.employee-history table :is(th,td):first-child {position:sticky; left:0; z-index:1; text-align:center;
+    border-right-color:#97b2a3; box-shadow:none; min-width:8rem;}
+.employee-history table td:first-child {background:#eaf2ed; font-weight:650;}
+.employee-history table tbody tr:nth-child(even) td:first-child {background:#e4efe7;}
+.employee-history table :is(th,td):last-child {border-right:0;}
+.employee-history table tbody tr:last-child td {border-bottom:0;}
+'''
+
+TOKEN_FORMAT = re.compile(r'[A-Za-z0-9_-]{43}')
+
+
+def render_details_table(rows):
+    columns = ['날짜', *[label for label in SUMMARY_COLUMNS if label not in ('성명', 'EM번호')]]
+    header = ''.join(f'<th scope="col">{label}</th>' for label in columns)
+    body = []
+    for row in reversed(rows):
+        values = {**row, '날짜': row['날짜'][:10], '미입금금액': max(row['누적 잔액'], 0),
+                  '초과입금금액': max(-row['누적 잔액'], 0)}
+        cells = []
+        for key in columns:
+            value = values.get(key, '—' if key in ('전월 이월', '시작 잔액') else 0)
+            cell = f'{value:,}' if isinstance(value, (int, float)) else escape(str(value))
+            cells.append(f'<td>{cell}</td>')
+        body.append('<tr>' + ''.join(cells) + '</tr>')
+    st.markdown(
+        f'<style>{EMPLOYEE_TABLE_CSS}</style>\n'
+        f'<div class="employee-history" tabindex="0" aria-label="날짜별 정산 내역">'
+        f'<table aria-label="날짜별 정산 내역"><thead><tr>{header}</tr></thead>'
+        f'<tbody>{"".join(body)}</tbody></table></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def balance_report(openings, rows, documents, em, cutoff):
+    start = cutoff.replace(day=1)
+    effective = adjusted_openings(openings, documents, start.isoformat())
+    effective = {em: effective[em]} if em in effective else {}
+    report = employee_ledger(rows, cutoff.year, cutoff.month, effective, as_of=cutoff.isoformat())
+    account = next((r for r in report['summary'] if r['EM번호'] == em), {})
+    return account, report['rows']
+
+
+def employee_history(inputs, em, start, end):
+    openings, rows, documents = inputs
+    openings = {em: openings[em]} if em in openings else {}
+    rows = [row for row in rows if row['EM번호'] == em]
+    previous, _ = balance_report(openings, rows, documents, em, start-timedelta(days=1))
+    current, _ = balance_report(openings, rows, documents, em, end)
+    details = []
+    month = start.replace(day=1)
+    while month <= end:
+        next_month = (month.replace(day=28)+timedelta(days=4)).replace(day=1)
+        account, month_rows = balance_report(openings, rows, documents, em, min(end, next_month-timedelta(days=1)))
+        visible = [r for r in month_rows if r['날짜'][:10] >= start.isoformat() and not r.get('_display_only')]
+        if visible:
+            visible[0]['전월 이월'] = account.get('전월 이월', 0)
+            visible[0]['시작 잔액'] = account.get('시작 잔액', 0)
+        details.extend(visible)
+        month = next_month
+    return previous.get('누적 잔액', 0), current.get('누적 잔액', 0), details
+
+
+def render_employee_view(notion, branch, token, today, *, require_password=False):
+    st.title('내 정산 조회')
+    if not TOKEN_FORMAT.fullmatch(token):
+        st.error('사용할 수 없는 링크입니다.')
+        return
+    try:
+        page = employee_page(notion, LINK_FIELD, token)
+        if not page:
+            st.error('사용할 수 없는 링크입니다.')
+            return
+        props = page['properties']
+        em = notion.plain(props.get('EM번호', {})).strip()
+        name = notion.plain(props.get('성명', {})).strip()
+        if not name or not re.fullmatch(r'\d{5,12}', em):
+            st.error('사용할 수 없는 링크입니다.')
+            return
+        credential = notion.plain(props.get(PASSWORD_FIELD, {}))
+        if require_password and not credential:
+            st.error('비밀번호가 아직 설정되지 않았습니다. 관리자에게 문의해주세요.')
+            return
+        require_password = require_password or bool(credential)
+        identity = (branch, em, token, name, credential if require_password else None)
+        if st.session_state.get('verified_employee_view') != identity:
+            with st.form('verify_employee'):
+                entered = st.text_input(
+                    '직원 비밀번호' if require_password else '성명',
+                    type='password' if require_password else 'default',
+                    max_chars=128 if require_password else 80,
+                )
+                submitted = st.form_submit_button('내역 보기')
+            if not submitted:
+                return
+            if require_password:
+                valid, blocked = authenticate_password((branch, token), entered, credential)
+                if not valid:
+                    st.error('잠시 후 다시 시도해주세요.' if blocked else '비밀번호를 확인해주세요.')
+                    return
+            elif not hmac.compare_digest(entered.strip().encode(), name.encode()):
+                st.error('등록된 이름을 확인해주세요.')
+                return
+            st.session_state['verified_employee_view'] = identity
+
+        @st.fragment(run_every=30)
+        def check_link():
+            try:
+                current = notion.request('GET', f'/pages/{page["id"]}')
+                current_props = current.get('properties', {})
+                valid = (
+                    not current.get('archived') and not current.get('in_trash')
+                    and current_props.get('사용여부', {}).get('checkbox')
+                    and notion.plain(current_props.get(LINK_FIELD, {})) == token
+                    and notion.plain(current_props.get('EM번호', {})).strip() == em
+                    and notion.plain(current_props.get('성명', {})).strip() == name
+                    and (not require_password or notion.plain(current_props.get(PASSWORD_FIELD, {})) == credential)
+                )
+            except NotionError:
+                valid = False
+            if not valid:
+                st.session_state.pop('verified_employee_view', None)
+                st.rerun(scope='app')
+
+        check_link()
+        notion.settlement, schema = notion.resolve(notion.settlement)
+        notion._monthly_relation = schema.get('월별정산', {}).get('relation', {})
+        inputs = load_ledger_inputs(notion, today.year, today.month)
+        openings, rows, _ = inputs
+        first = min((date.fromisoformat(r['날짜'][:10]) for r in rows
+                     if r['EM번호'] == em and r['날짜'][:10] <= today.isoformat()), default=today)
+        opening_date = openings.get(em, {}).get('날짜')
+        if opening_date:
+            first = min(first, date.fromisoformat(opening_date))
+        closed = max((date.fromisoformat(r['날짜'][:10]) for r in rows
+                      if r.get('정산마감') and r['날짜'][:10] <= today.isoformat()), default=None)
+        opening = {em: openings[em]} if em in openings else {}
+        own_rows = [r for r in rows if r['EM번호'] == em]
+        account, _ = balance_report(opening, own_rows, inputs[2], em, today)
+        balance = account.get('누적 잔액', 0)
+        label = '미정산 금액' if balance >= 0 else '초과입금액'
+        st.metric(label, f'{abs(balance):,}원')
+        default_start = closed + timedelta(days=1) if closed else first
+        applied_key = 'employee_applied_dates'
+        applied = st.session_state.get(applied_key)
+        start, end = applied[1] if applied and applied[0] == identity else (default_start, today)
+        with st.form(f'employee_period_{branch}_{em}_{token}'):
+            left, right = st.columns(2)
+            earliest = min(first, start)
+            start_date = left.date_input('시작일', min(start, today), min_value=earliest, max_value=today)
+            end_date = right.date_input('종료일', end, min_value=earliest, max_value=today)
+            submitted = st.form_submit_button('조회', type='primary', width='stretch')
+        if submitted:
+            if start_date > end_date:
+                st.error('시작일은 종료일보다 늦을 수 없습니다.')
+            else:
+                start, end = start_date, end_date
+                st.session_state[applied_key] = (identity, (start, end))
+        if start > end:
+            st.info('최근 마감 이후 조회할 내역이 없습니다.')
+            return
+        _, _, details = employee_history(inputs, em, start, end)
+        if not details:
+            st.info('선택한 기간에 정산 내역이 없습니다.')
+            return
+        render_details_table(details)
+    except (NotionError, ValueError):
+        st.error('정산 내역을 불러올 수 없습니다. 관리자에게 문의해주세요.')
