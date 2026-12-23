@@ -17,7 +17,11 @@ EMPLOYEE_VIEW_CSS = '''
 .st-key-employee-portal [data-testid="stMetric"] {
     padding:.8rem 1rem; border:1px solid #cfdfd5; border-radius:12px; background:#f1f7f3;
 }
-.st-key-employee-portal [data-testid="stMetricValue"] {color:#183e2d; font-weight:700;}
+.st-key-employee-portal [data-testid="stMetricValue"] {color:#14633e; font-weight:700;}
+.st-key-employee-balance-unpaid [data-testid="stMetric"] {
+    background:#fff0dc; border-color:#eed5b6;
+}
+.st-key-employee-balance-unpaid [data-testid="stMetricValue"] {color:#914200;}
 .st-key-employee-portal [data-testid="stForm"] {max-width:22rem; padding:.6rem; border-color:#d7e3db;}
 .st-key-employee-portal [data-testid="stBaseButton-primaryFormSubmit"] {
     background:#185c40; border-color:#185c40; min-height:44px; color:#fff;
@@ -69,6 +73,8 @@ EMPLOYEE_TABLE_CSS = '''
 .employee-settlements .unpaid {background:#fff0dc;color:#914200;}
 .employee-settlements .overpaid {background:#e4efff;color:#245ca4;}
 @media (max-width:760px) {
+    .employee-history {scrollbar-width:none;}
+    .employee-history::-webkit-scrollbar {display:none;}
     .employee-history table :is(th,td) {padding:.55rem .45rem; font-size:.9rem;}
     .employee-history table :is(th,td):first-child {padding-inline:.4rem;}
 }
@@ -218,11 +224,13 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
         own_rows = [r for r in rows if r['EM번호'] == em]
         account, _ = balance_report(opening, own_rows, inputs[2], em, today)
         balance = account.get('누적 잔액', 0)
-        label = '미정산 금액' if balance >= 0 else '초과입금액'
+        label = '미정산 금액' if balance >= 0 else '초과입금금액'
+        balance_style = 'unpaid' if balance > 0 else 'settled'
         with st.container(key='employee-portal'):
             st.html(f'<style>{EMPLOYEE_VIEW_CSS}</style>')
             st.title(f'{name}님 정산 조회')
-            st.metric(label, f'{abs(balance):,}원')
+            with st.container(key=f'employee-balance-{balance_style}'):
+                st.metric(label, f'{abs(balance):,}원')
             default_start = closed + timedelta(days=1) if closed else first
             applied_key = 'employee_applied_dates'
             applied = st.session_state.get(applied_key)
