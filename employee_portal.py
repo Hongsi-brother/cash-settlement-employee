@@ -24,30 +24,12 @@ EMPLOYEE_VIEW_CSS = '''
 .st-key-employee-balance-unpaid [data-testid="stMetricValue"] {color:#914200;}
 .employee-closing-date {margin:0; font-size:.875rem; color:#354b40;}
 .employee-closing-date strong {margin-inline-start:.4rem; font-variant-numeric:tabular-nums;}
-.st-key-employee-portal [data-testid="stForm"] {max-width:22rem; padding:.6rem; border-color:#d7e3db;}
-.st-key-employee-portal [data-testid="stBaseButton-primaryFormSubmit"] {
-    background:#185c40; border-color:#185c40; min-height:44px; color:#fff;
-}
 @media (max-width:760px) {
     [data-testid="stMainBlockContainer"]:has(.st-key-employee-portal) {
         padding:3.5rem .75rem 2rem;
     }
     .st-key-employee-portal h1 {font-size:clamp(1.35rem,5.7vw,2rem); padding:.25rem 0;}
     .st-key-employee-portal [data-testid="stMetricValue"] {font-size:1.8rem;}
-    .st-key-employee-portal [data-testid="stForm"] [data-testid="stHorizontalBlock"] {
-        display:grid; grid-template-columns:repeat(2,minmax(0,7.1rem)) auto;
-        gap:.35rem; align-items:end;
-    }
-    .st-key-employee-portal [data-testid="stForm"] [data-testid="stColumn"] {
-        width:auto !important; min-width:0 !important;
-    }
-    .st-key-employee-portal [data-testid="stDateInput"] input {
-        min-height:44px; font-size:16px; padding-inline:.35rem;
-    }
-    .st-key-employee-portal [data-testid="stDateInput"] label {margin-bottom:.2rem;}
-    .st-key-employee-portal [data-testid="stFormSubmitButton"] button {
-        white-space:nowrap; padding-inline:.55rem;
-    }
 }
 '''
 
@@ -238,28 +220,12 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
                 st.html(f'<p class="employee-closing-date">최근 정산 마감일 '
                         f'<strong>{closed_label}</strong></p>')
                 st.metric(label, f'{abs(balance):,}원')
-            applied_key = 'employee_applied_dates'
-            applied = st.session_state.get(applied_key)
-            start, end = applied[1] if applied and applied[0] == identity else (default_start, today)
-            with st.form(f'employee_period_{branch}_{em}_{token}', border=False):
-                left, right, search = st.columns([1, 1, .42], vertical_alignment='bottom')
-                earliest = min(first, start)
-                start_date = left.date_input('시작일', min(start, today), min_value=earliest, max_value=today)
-                end_date = right.date_input('종료일', end, min_value=earliest, max_value=today)
-                with search:
-                    submitted = st.form_submit_button('조회', type='primary', width='stretch')
-            if submitted:
-                if start_date > end_date:
-                    st.error('시작일은 종료일보다 늦을 수 없습니다.')
-                else:
-                    start, end = start_date, end_date
-                    st.session_state[applied_key] = (identity, (start, end))
-            if start > end:
+            if default_start > today:
                 st.info('최근 마감 이후 조회할 내역이 없습니다.')
                 return
-            _, _, details = employee_history(inputs, em, start, end)
+            _, _, details = employee_history(inputs, em, default_start, today)
             if not details:
-                st.info('선택한 기간에 정산 내역이 없습니다.')
+                st.info('조회할 정산 내역이 없습니다.')
                 return
             render_details_table(details)
     except (NotionError, ValueError):
