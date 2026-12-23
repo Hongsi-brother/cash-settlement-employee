@@ -86,7 +86,7 @@ def employee_history(inputs, em, start, end):
     return previous.get('누적 잔액', 0), current.get('누적 잔액', 0), details
 
 
-def render_employee_view(notion, branch, token, today, *, require_password=False):
+def render_employee_view(notion, branch, token, today, *, require_password=False, link_only=False):
     st.title('내 정산 조회')
     if not TOKEN_FORMAT.fullmatch(token):
         st.error('사용할 수 없는 링크입니다.')
@@ -102,13 +102,13 @@ def render_employee_view(notion, branch, token, today, *, require_password=False
         if not name or not re.fullmatch(r'\d{5,12}', em):
             st.error('사용할 수 없는 링크입니다.')
             return
-        credential = notion.plain(props.get(PASSWORD_FIELD, {}))
+        credential = '' if link_only else notion.plain(props.get(PASSWORD_FIELD, {}))
         if require_password and not credential:
             st.error('비밀번호가 아직 설정되지 않았습니다. 관리자에게 문의해주세요.')
             return
         require_password = require_password or bool(credential)
         identity = (branch, em, token, name, credential if require_password else None)
-        if st.session_state.get('verified_employee_view') != identity:
+        if not link_only and st.session_state.get('verified_employee_view') != identity:
             with st.form('verify_employee'):
                 entered = st.text_input(
                     '직원 비밀번호' if require_password else '성명',

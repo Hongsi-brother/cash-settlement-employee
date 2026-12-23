@@ -59,4 +59,8 @@ try:
 except NotionError:
     st.error('직원 조회를 사용할 수 없습니다. 관리자에게 문의해주세요.')
     st.stop()
-render_employee_view(client, branch, token, datetime.now(ZoneInfo('Asia/Seoul')).date(), require_password=True)
+require_password = setting('EMPLOYEE_REQUIRE_PASSWORD').lower() not in ('', 'false')
+render_employee_view(
+    client, branch, token, datetime.now(ZoneInfo('Asia/Seoul')).date(),
+    require_password=require_password, link_only=not require_password,
+)
