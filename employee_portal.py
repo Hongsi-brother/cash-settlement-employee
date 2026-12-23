@@ -71,7 +71,7 @@ TOKEN_FORMAT = re.compile(r'[A-Za-z0-9_-]{43}')
 
 def render_details_table(rows):
     columns = ('날짜', '선불', '착불', '공제금액', '합계', '입금금액', '누적 잔액', '정산 상태')
-    labels = {'누적 잔액': '미입금금액', '정산 상태': '상태'}
+    labels = {'공제금액': '공제', '입금금액': '입금', '누적 잔액': '미입금', '정산 상태': '상태'}
     classes = {'합계': 'total-divider', '정산 상태': 'status-cell'}
     header = ''.join(f'<th scope="col" class="{classes.get(label, "")}">{labels.get(label, label)}</th>' for label in columns)
     body = []
