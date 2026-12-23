@@ -35,16 +35,17 @@ EMPLOYEE_VIEW_CSS = '''
 
 EMPLOYEE_TABLE_CSS = '''
 /* Spreadsheet-style cells for the read-only employee history. */
-.employee-history {overflow-x:auto; border:1px solid #cbd8d0; border-radius:4px;}
+.employee-history {overflow:auto; max-height:min(60dvh,32rem); border:1px solid #cbd8d0; border-radius:4px;}
 .employee-history table {width:100%; margin:0; border-collapse:separate; border-spacing:0; white-space:nowrap;}
 .employee-history table :is(th,td) {font-size:1rem; padding:.6rem .75rem; text-align:right;
     border:0; border-right:1px solid #cbd8d0; border-bottom:1px solid #cbd8d0;
     font-variant-numeric:tabular-nums;}
-.employee-history table th {background:#dcebe1; color:#183e2d; font-weight:700; text-align:center;}
+.employee-history table th {position:sticky; top:0; z-index:2; background:#dcebe1; color:#183e2d; font-weight:700; text-align:center;}
 .employee-history table td {background:#fff;}
 .employee-history table tbody tr:nth-child(even) td {background:#f4f8f5;}
 .employee-history table :is(th,td):first-child {position:sticky; left:0; z-index:1; text-align:center;
     border-right-color:#97b2a3; box-shadow:none; width:1%; padding-inline:.55rem;}
+.employee-history table th:first-child {z-index:3;}
 .employee-history table td:first-child {background:#eaf2ed; font-weight:650;}
 .employee-history table tbody tr:nth-child(even) td:first-child {background:#e4efe7;}
 .employee-history table :is(th,td):last-child {border-right:0;}
@@ -57,7 +58,7 @@ EMPLOYEE_TABLE_CSS = '''
 .employee-settlements .unpaid {background:#fff0dc;color:#914200;}
 .employee-settlements .overpaid {background:#e4efff;color:#245ca4;}
 @media (max-width:760px) {
-    .employee-history {scrollbar-width:none; border-bottom:0; overflow-y:hidden;}
+    .employee-history {scrollbar-width:none; border-bottom:0;}
     .employee-history table tbody tr:last-child td {border-bottom:1px solid #cbd8d0;}
     .employee-history::-webkit-scrollbar {display:none;}
     .employee-history table :is(th,td) {padding:.55rem .45rem; font-size:.9rem;}
