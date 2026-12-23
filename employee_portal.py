@@ -18,7 +18,7 @@ EMPLOYEE_VIEW_CSS = '''
     padding:.8rem 1rem; border:1px solid #cfdfd5; border-radius:12px; background:#f1f7f3;
 }
 .st-key-employee-portal [data-testid="stMetricValue"] {color:#183e2d; font-weight:700;}
-.st-key-employee-portal [data-testid="stForm"] {padding:.6rem; border-color:#d7e3db;}
+.st-key-employee-portal [data-testid="stForm"] {max-width:22rem; padding:.6rem; border-color:#d7e3db;}
 .st-key-employee-portal [data-testid="stBaseButton-primaryFormSubmit"] {
     background:#185c40; border-color:#185c40; min-height:44px; color:#fff;
 }
@@ -29,7 +29,7 @@ EMPLOYEE_VIEW_CSS = '''
     .st-key-employee-portal h1 {font-size:clamp(1.35rem,5.7vw,2rem); padding:.25rem 0;}
     .st-key-employee-portal [data-testid="stMetricValue"] {font-size:1.8rem;}
     .st-key-employee-portal [data-testid="stForm"] [data-testid="stHorizontalBlock"] {
-        display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+        display:grid; grid-template-columns:repeat(2,minmax(0,7.1rem)) auto;
         gap:.35rem; align-items:end;
     }
     .st-key-employee-portal [data-testid="stForm"] [data-testid="stColumn"] {
@@ -56,7 +56,7 @@ EMPLOYEE_TABLE_CSS = '''
 .employee-history table td {background:#fff;}
 .employee-history table tbody tr:nth-child(even) td {background:#f4f8f5;}
 .employee-history table :is(th,td):first-child {position:sticky; left:0; z-index:1; text-align:center;
-    border-right-color:#97b2a3; box-shadow:none; min-width:8rem;}
+    border-right-color:#97b2a3; box-shadow:none; width:1%; padding-inline:.55rem;}
 .employee-history table td:first-child {background:#eaf2ed; font-weight:650;}
 .employee-history table tbody tr:nth-child(even) td:first-child {background:#e4efe7;}
 .employee-history table :is(th,td):last-child {border-right:0;}
@@ -68,23 +68,9 @@ EMPLOYEE_TABLE_CSS = '''
 .employee-settlements .complete {background:#d9eee1;color:#14633e;}
 .employee-settlements .unpaid {background:#fff0dc;color:#914200;}
 .employee-settlements .overpaid {background:#e4efff;color:#245ca4;}
-.employee-cards {display:none;}
 @media (max-width:760px) {
-    .employee-history {display:none;}
-    .employee-cards {display:grid; gap:.65rem;}
-    .employee-card {background:#fff; color:#20382d; border:1px solid #cbd8d0; border-radius:12px;}
-    .employee-card summary {display:grid; grid-template-columns:minmax(0,1fr) auto auto;
-        align-items:center; gap:.5rem; padding:.8rem .7rem; cursor:pointer; list-style:none;}
-    .employee-card summary::-webkit-details-marker {display:none;}
-    .employee-card summary:focus-visible {outline:2px solid #14633e; outline-offset:2px;}
-    .employee-card summary::after {content:''; width:.5rem; height:.5rem;
-        border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg);}
-    .employee-card[open] summary::after {transform:rotate(225deg);}
-    .employee-card time {font-size:.9rem; font-weight:650; white-space:nowrap;}
-    .employee-card .balance {grid-column:1/-1; grid-row:2; font-size:1.125rem; font-weight:700;}
-    .employee-card dl {margin:0; padding:.3rem .7rem .65rem; border-top:1px solid #dce5df;}
-    .employee-card dl div {display:flex; justify-content:space-between; gap:.5rem; padding:.25rem 0;}
-    .employee-card dd {margin:0; text-align:right; font-variant-numeric:tabular-nums;}
+    .employee-history table :is(th,td) {padding:.55rem .45rem; font-size:.9rem;}
+    .employee-history table :is(th,td):first-child {padding-inline:.4rem;}
 }
 '''
 
@@ -97,39 +83,32 @@ def render_details_table(rows):
     classes = {'합계': 'total-divider', '정산 상태': 'status-cell'}
     header = ''.join(f'<th scope="col" class="{classes.get(label, "")}">{label}</th>' for label in columns)
     body = []
-    cards = []
     for row in reversed(rows):
         balance = row['누적 잔액']
         status, status_class = ('미입금', 'unpaid') if balance > 0 else (
             ('초과입금', 'overpaid') if balance < 0 else ('정산 일치', 'complete')
         )
-        values = {**row, '날짜': row['날짜'][:10], '미입금금액': balance}
+        day = escape(row['날짜'][:10])
+        short_day = day[2:].replace('-', '.')
+        date_cell = f'<time datetime="{day}" aria-label="{day}">{short_day}</time>'
+        values = {**row, '미입금금액': balance}
         badge = f'<span class="status {status_class}">{status}</span>'
-        breakdown = []
         cells = []
         for key in columns:
-            if key == '정산 상태':
+            if key == '날짜':
+                cell = date_cell
+            elif key == '정산 상태':
                 cell = badge
             else:
                 value = values.get(key, 0)
                 cell = f'{value:,}' if isinstance(value, (int, float)) else escape(str(value))
             cells.append(f'<td class="{classes.get(key, "")}">{cell}</td>')
-            if key in ('선불', '착불', '공제건수', '공제금액', '합계', '입금금액'):
-                unit = '건' if key == '공제건수' else '원'
-                breakdown.append(f'<div><dt>{key}</dt><dd>{cell}{unit}</dd></div>')
         body.append('<tr>' + ''.join(cells) + '</tr>')
-        day = escape(values['날짜'])
-        cards.append(
-            f'<details class="employee-card"><summary><time datetime="{day}">{day}</time>{badge}'
-            f'<span class="balance">누적 잔액 {balance:,}원</span></summary>'
-            f'<dl>{"".join(breakdown)}</dl></details>'
-        )
     st.markdown(
         f'<style>{EMPLOYEE_TABLE_CSS}</style>\n'
         f'<div class="employee-settlements"><div class="employee-history" tabindex="0" aria-label="날짜별 정산 내역">'
         f'<table aria-label="날짜별 정산 내역"><thead><tr>{header}</tr></thead>'
-        f'<tbody>{"".join(body)}</tbody></table></div>'
-        f'<section class="employee-cards" aria-label="날짜별 정산 내역">{"".join(cards)}</section></div>',
+        f'<tbody>{"".join(body)}</tbody></table></div></div>',
         unsafe_allow_html=True,
     )
 
